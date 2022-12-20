@@ -2,6 +2,7 @@ import time
 
 import numpy as np
 import pandas as pd
+import scipy.sparse as sp
 
 ratings = pd.read_csv('data/ml-1m/ratings.dat', sep='::', names=['user', 'movie', 'rating', 'ts'], engine='python')
 
@@ -12,41 +13,37 @@ test = ratings[~mask]
 
 K = 10
 
-# user x movie matrix, 1 if rated
 t = time.time()
-M = train.pivot_table(index='user', columns='movie', values='rating', aggfunc='count').fillna(0)
-M = (M > 0).astype(float)
-print('matrix', M.shape, time.time() - t)
+# map ids to rows/cols
+user_ids = np.sort(train.user.unique())
+movie_ids = np.sort(train.movie.unique())
+u_idx = {u: i for i, u in enumerate(user_ids)}
+m_idx = {m: i for i, m in enumerate(movie_ids)}
 
-# cosine similarity between movies
-# sim[i,j] = dot(col i, col j) / (|col i| |col j|)
-X = M.values
-norms = np.sqrt((X ** 2).sum(axis=0))
-#norms[norms == 0] = 1
-sim = X.T @ X / np.outer(norms, norms)
+rows = train.user.map(u_idx).values
+cols = train.movie.map(m_idx).values
+X = sp.csr_matrix((np.ones(len(train)), (rows, cols)), shape=(len(user_ids), len(movie_ids)))
+print('matrix', X.shape, X.nnz, time.time() - t)
+
+# cosine
+norms = np.sqrt(np.asarray(X.sum(axis=0)).ravel())  # binary so sum of squares = sum
+co = (X.T @ X).toarray()
+sim = co / (np.outer(norms, norms) + 1e-9)
 np.fill_diagonal(sim, 0)
 print('sim done', time.time() - t)
 
-movie_ids = M.columns.values
-user_ids = M.index.values
-
 test_pos = test[test.rating >= 4]
 relevant = test_pos.groupby('user').movie.apply(set)
+relevant = relevant[relevant.index.isin(u_idx)]
+
+eval_rows = np.array([u_idx[u] for u in relevant.index])
+scores = X[eval_rows] @ sim   # all users at once!!
+top = np.argsort(-scores, axis=1)[:, :K]
 
 recalls = []
-# TODO all users, this is too slow
-for n, (user, rel) in enumerate(relevant.items()):
-    if n >= 200:
-        break
-    if user not in M.index:
-        continue
-    u = M.loc[user].values
-    scores = np.zeros(len(movie_ids))
-    for j in range(len(movie_ids)):
-        scores[j] = np.dot(u, sim[:, j])
-    # scores = u @ sim
-    top = movie_ids[np.argsort(-scores)[:K]]
-    hits = len(set(top) & rel)
+for r, rel in zip(top, relevant.values):
+    recs = set(movie_ids[r])
+    hits = len(recs & rel)
     recalls.append(hits / K)
 
 print('itemknn recall@10', np.mean(recalls), time.time() - t)
