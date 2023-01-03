@@ -1,14 +1,17 @@
 import numpy as np
 import pandas as pd
 
-ratings = pd.read_csv('data/ml-1m/ratings.dat', sep='::', names=['user', 'movie', 'rating', 'ts'], engine='python')
+from split import load_ratings, global_split
 
-# random 80/20 split for now
-# TODO should this be per user?
-np.random.seed(0)
-mask = np.random.rand(len(ratings)) < 0.8
-train = ratings[mask]
-test = ratings[~mask]
+ratings = load_ratings()
+
+# random split was leaking the future, use a time cutoff instead
+# np.random.seed(0)
+# mask = np.random.rand(len(ratings)) < 0.8
+# train = ratings[mask]
+# test = ratings[~mask]
+CUTOFF = '2000-12-01'
+train, test = global_split(ratings, CUTOFF)
 print(len(train), len(test))
 
 K = 10
@@ -21,6 +24,9 @@ print(top_k)
 # relevant = rated 4 or 5 in test
 test_pos = test[test.rating >= 4]
 relevant = test_pos.groupby('user').movie.apply(set)
+# only users we know something about
+relevant = relevant[relevant.index.isin(train.user.unique())]
+print('test users', len(relevant))
 
 recalls = []
 for user, rel in relevant.items():

@@ -4,12 +4,10 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-ratings = pd.read_csv('data/ml-1m/ratings.dat', sep='::', names=['user', 'movie', 'rating', 'ts'], engine='python')
+from split import load_ratings, global_split
 
-np.random.seed(0)
-mask = np.random.rand(len(ratings)) < 0.8
-train = ratings[mask]
-test = ratings[~mask]
+ratings = load_ratings()
+train, test = global_split(ratings, '2000-12-01')
 
 K = 10
 
