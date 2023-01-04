@@ -31,7 +31,7 @@ print('test users', len(relevant))
 recalls = []
 for user, rel in relevant.items():
     hits = len(set(top_k) & rel)
-    recalls.append(hits / K)
-    # recalls.append(hits / len(rel))
+    # recalls.append(hits / K)  # <- this was precision not recall
+    recalls.append(hits / len(rel))
 
 print('recall@10', np.mean(recalls))

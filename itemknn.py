@@ -42,6 +42,6 @@ recalls = []
 for r, rel in zip(top, relevant.values):
     recs = set(movie_ids[r])
     hits = len(recs & rel)
-    recalls.append(hits / K)
+    recalls.append(hits / len(rel))
 
 print('itemknn recall@10', np.mean(recalls), time.time() - t)
