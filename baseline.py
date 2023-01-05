@@ -18,8 +18,9 @@ K = 10
 
 # most popular = most ratings in train
 pop = train.groupby('movie').size().sort_values(ascending=False)
-top_k = list(pop.index[:K])
-print(top_k)
+print(list(pop.index[:K]))
+
+seen = train.groupby('user').movie.apply(set)
 
 # relevant = rated 4 or 5 in test
 test_pos = test[test.rating >= 4]
@@ -30,6 +31,8 @@ print('test users', len(relevant))
 
 recalls = []
 for user, rel in relevant.items():
+    # dont recommend stuff they already rated
+    top_k = [m for m in pop.index if m not in seen[user]][:K]
     hits = len(set(top_k) & rel)
     # recalls.append(hits / K)  # <- this was precision not recall
     recalls.append(hits / len(rel))

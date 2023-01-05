@@ -36,6 +36,8 @@ relevant = relevant[relevant.index.isin(u_idx)]
 
 eval_rows = np.array([u_idx[u] for u in relevant.index])
 scores = X[eval_rows] @ sim   # all users at once!!
+# already rated -> never recommend
+scores[X[eval_rows].toarray() > 0] = -np.inf
 top = np.argsort(-scores, axis=1)[:, :K]
 
 recalls = []
