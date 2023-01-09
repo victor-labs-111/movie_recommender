@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from metrics import ndcg_at_k, recall_at_k
+
 from split import load_ratings, global_split
 
 ratings = load_ratings()
@@ -40,10 +42,10 @@ scores = X[eval_rows] @ sim   # all users at once!!
 scores[X[eval_rows].toarray() > 0] = -np.inf
 top = np.argsort(-scores, axis=1)[:, :K]
 
-recalls = []
+recalls, ndcgs = [], []
 for r, rel in zip(top, relevant.values):
-    recs = set(movie_ids[r])
-    hits = len(recs & rel)
-    recalls.append(hits / len(rel))
+    recs = list(movie_ids[r])
+    recalls.append(recall_at_k(recs, rel, K))
+    ndcgs.append(ndcg_at_k(recs, rel, K))
 
-print('itemknn recall@10', np.mean(recalls), time.time() - t)
+print('itemknn recall@10', np.mean(recalls), 'ndcg@10', np.mean(ndcgs), time.time() - t)

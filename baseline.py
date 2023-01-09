@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 
+from metrics import ndcg_at_k, recall_at_k
 from split import load_ratings, global_split
 
 ratings = load_ratings()
@@ -29,12 +30,12 @@ relevant = test_pos.groupby('user').movie.apply(set)
 relevant = relevant[relevant.index.isin(train.user.unique())]
 print('test users', len(relevant))
 
-recalls = []
+recalls, ndcgs = [], []
 for user, rel in relevant.items():
     # dont recommend stuff they already rated
     top_k = [m for m in pop.index if m not in seen[user]][:K]
-    hits = len(set(top_k) & rel)
-    # recalls.append(hits / K)  # <- this was precision not recall
-    recalls.append(hits / len(rel))
+    recalls.append(recall_at_k(top_k, rel, K))
+    ndcgs.append(ndcg_at_k(top_k, rel, K))
 
 print('recall@10', np.mean(recalls))
+print('ndcg@10', np.mean(ndcgs))
