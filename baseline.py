@@ -25,6 +25,11 @@ seen = train.groupby('user').movie.apply(set)
 
 # relevant = rated 4 or 5 in test
 test_pos = test[test.rating >= 4]
+# movies that only show up after the cutoff can't be recommended by anything,
+# treat first rating date as "release" date and drop them
+n = len(test_pos)
+test_pos = test_pos[test_pos.movie.isin(train.movie.unique())]
+print('dropped', n - len(test_pos), 'positives on new movies')
 relevant = test_pos.groupby('user').movie.apply(set)
 # only users we know something about
 relevant = relevant[relevant.index.isin(train.user.unique())]
