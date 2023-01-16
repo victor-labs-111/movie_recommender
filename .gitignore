@@ -4,3 +4,4 @@ __pycache__/
 .DS_Store
 data/ml-1m/
 .ipynb_checkpoints/
+.pytest_cache/
