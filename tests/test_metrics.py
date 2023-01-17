@@ -22,3 +22,7 @@ def test_perfect():
 
 def test_miss():
     assert recall_at_k([9, 8, 1], {1}, 2) == 0.0
+
+
+def test_more_positives_than_k():
+    assert ndcg_at_k([1, 2], {1, 2, 3, 4}, 2) == pytest.approx(1.0)

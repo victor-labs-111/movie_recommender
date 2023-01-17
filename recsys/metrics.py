@@ -11,5 +11,8 @@ def ndcg_at_k(recs, relevant, k):
     for i, item in enumerate(recs[:k]):
         if item in relevant:
             dcg += 1 / np.log2(i + 2)
-    idcg = sum(1 / np.log2(i + 2) for i in range(k))
+    # ideal ranking = all positives at the top, but there might be fewer than k of them
+    # (was summing over all k positions before, made ndcg too low)
+    n_ideal = min(len(relevant), k)
+    idcg = sum(1 / np.log2(i + 2) for i in range(n_ideal))
     return dcg / idcg
