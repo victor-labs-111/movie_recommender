@@ -27,11 +27,31 @@ def get_positives(test, user_ids, item_ids, threshold=4):
     return positives
 
 
+def popularity_order(X):
+    counts = np.asarray(X.sum(axis=0)).ravel()
+    cols = np.arange(X.shape[1])
+    return np.lexsort((cols, -counts))  # last key is the primary one
+
+
+def rank_items(scores, X, rows, pop_order, k):
+    """top k columns per row with seen items removed.
+    ties broken by popularity then item id (argsort is stable, so if the
+    columns are already in popularity order ties keep that order)"""
+    scores = np.array(scores, dtype=np.float64, copy=True)
+    seen = X[rows]
+    r_idx = np.repeat(np.arange(len(rows)), np.diff(seen.indptr))
+    scores[r_idx, seen.indices] = -np.inf
+
+    reordered = scores[:, pop_order]
+    order = np.argsort(-reordered, axis=1, kind="stable")[:, :k]
+    return pop_order[order]
+
+
 def evaluate(model, X, positives, k=10):
+    """every model ranks the same candidates: all eligible items minus seen"""
     rows = np.array(sorted(positives))
-    scores = model.score(X, rows)
-    scores[X[rows].toarray() > 0] = -np.inf
-    top = np.argsort(-scores, axis=1)[:, :k]
+    pop_order = popularity_order(X)
+    top = rank_items(model.score(X, rows), X, rows, pop_order, k)
     recall, ndcg = [], []
     for r, recs in zip(rows, top):
         recall.append(recall_at_k(list(recs), positives[r], k))
