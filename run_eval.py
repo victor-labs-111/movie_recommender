@@ -1,5 +1,8 @@
+import json
+from pathlib import Path
+
 from recsys.data import load_ratings
-from recsys.evaluate import build_matrix, evaluate, get_positives
+from recsys.evaluate import build_eval_set, evaluate
 from recsys.models import ItemKNN, Popularity
 from recsys.split import temporal_split
 
@@ -9,15 +12,20 @@ THRESHOLD = 4.0
 CUTOFF = '2000-12-01'
 HORIZON_DAYS = 30
 
-ratings = load_ratings()
-train, test = temporal_split(ratings, CUTOFF, HORIZON_DAYS)
-print(len(train), 'train', len(test), 'test')
+out = Path('results')
+out.mkdir(exist_ok=True)
 
-X, user_ids, item_ids = build_matrix(train)
-positives = get_positives(test, user_ids, item_ids, THRESHOLD)
-print(len(positives), 'users to evaluate')
+ratings = load_ratings()
+split = temporal_split(ratings, CUTOFF, HORIZON_DAYS)
+es = build_eval_set(split, THRESHOLD)
+for key, v in es.counts.items():
+    print(f'{key:45s} {v}')
+
+manifest = {'cutoff_utc': split.cutoff.isoformat(), 'test_end_utc': split.test_end.isoformat(),
+            'k': K, 'positive_threshold': THRESHOLD, **es.counts}
+(out / 'split_manifest.json').write_text(json.dumps(manifest, indent=2))
 
 for name, model in [('pop', Popularity()), ('itemknn', ItemKNN())]:
-    model.fit(X)
-    r, n = evaluate(model, X, positives, K)
-    print(f'{name:8s} recall@{K}={r:.4f} ndcg@{K}={n:.4f}')
+    model.fit(es.X)
+    per_user, recs = evaluate(model, es, K)
+    print(f'{name:8s} recall@{K}={per_user.recall.mean():.4f} ndcg@{K}={per_user.ndcg.mean():.4f}')

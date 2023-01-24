@@ -1,30 +1,84 @@
+"""Offline evaluation under a global time cutoff.
+
+  * relevant = test rating >= threshold
+  * eligible item = first rating before the cutoff (= shows up in train)
+  * evaluated user = >= 1 train rating and >= 1 positive on an eligible item
+    they hadn't rated before
+  * all models rank the full eligible catalogue minus seen items, ties broken
+    by popularity then item id
+"""
+from collections import Counter
+from dataclasses import dataclass, field
+
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 from .metrics import ndcg_at_k, recall_at_k
 
 
-def build_matrix(train):
-    user_ids = np.sort(train.user_id.unique())
-    item_ids = np.sort(train.item_id.unique())
-    u_idx = {u: i for i, u in enumerate(user_ids)}
-    i_idx = {m: i for i, m in enumerate(item_ids)}
-    rows = train.user_id.map(u_idx).values
-    cols = train.item_id.map(i_idx).values
-    X = sp.csr_matrix((np.ones(len(train)), (rows, cols)), shape=(len(user_ids), len(item_ids)))
-    return X, user_ids, item_ids
+@dataclass
+class EvalSet:
+    X: sp.csr_matrix  # train users x eligible items
+    user_ids: np.ndarray  # row -> raw user id
+    item_ids: np.ndarray  # column -> raw item id
+    eval_rows: np.ndarray  # rows of X that get evaluated
+    positives: dict  # row -> set of columns
+    counts: dict = field(default_factory=dict)
 
 
-def get_positives(test, user_ids, item_ids, threshold=4):
-    """row -> set of columns the user liked in the test window.
-    only known users and movies that were around before the cutoff"""
-    u_idx = {u: i for i, u in enumerate(user_ids)}
-    i_idx = {m: i for i, m in enumerate(item_ids)}
-    pos = test[(test.rating >= threshold) & test.user_id.isin(u_idx) & test.item_id.isin(i_idx)]
+def build_eval_set(split, threshold=4.0):
+    train, test = split.train, split.test
+
+    item_ids = np.sort(train["item_id"].unique())
+    user_ids = np.sort(train["user_id"].unique())
+    item_col = pd.Series(np.arange(len(item_ids)), index=item_ids)
+    user_row = pd.Series(np.arange(len(user_ids)), index=user_ids)
+
+    X = sp.csr_matrix(
+        (
+            np.ones(len(train), dtype=np.float32),
+            (user_row[train["user_id"]].values, item_col[train["item_id"]].values),
+        ),
+        shape=(len(user_ids), len(item_ids)),
+    )
+
+    c = Counter()
+    c["train_ratings"] = len(train)
+    c["test_ratings"] = len(test)
+    c["eligible_items"] = len(item_ids)
+    test_users = test["user_id"].unique()
+    c["test_users"] = len(test_users)
+
+    # users with nothing before the cutoff -> cold start, can't personalise
+    known = test["user_id"].isin(user_row.index)
+    c["cold_start_users"] = int(pd.Series(test_users).isin(user_row.index).eq(False).sum())
+    c["cold_start_test_ratings"] = int((~known).sum())
+
+    pos = test[known & (test["rating"] >= threshold)]
+    c["test_positives_known_users"] = len(pos)
+    eligible = pos["item_id"].isin(item_col.index)
+    c["positives_on_new_items"] = int((~eligible).sum())
+    pos = pos[eligible]
+
+    rows = user_row[pos["user_id"]].values
+    cols = item_col[pos["item_id"]].values
+    # shouldn't happen in ml-1m (one rating per pair) but check
+    seen = np.asarray(X[rows, cols]).ravel() > 0
+    c["positives_already_seen"] = int(seen.sum())
+    rows, cols = rows[~seen], cols[~seen]
+
     positives = {}
-    for u, m in zip(pos.user_id, pos.item_id):
-        positives.setdefault(u_idx[u], set()).add(i_idx[m])
-    return positives
+    for r, col in zip(rows, cols):
+        positives.setdefault(int(r), set()).add(int(col))
+    eval_rows = np.array(sorted(positives), dtype=np.int64)
+
+    c["eval_users"] = len(eval_rows)
+    c["eval_positives"] = int(sum(len(v) for v in positives.values()))
+    c["known_test_users_without_eligible_positive"] = int(
+        test.loc[known, "user_id"].nunique() - len(eval_rows)
+    )
+    return EvalSet(X, user_ids, item_ids, eval_rows, positives, dict(c))
 
 
 def popularity_order(X):
@@ -47,13 +101,11 @@ def rank_items(scores, X, rows, pop_order, k):
     return pop_order[order]
 
 
-def evaluate(model, X, positives, k=10):
-    """every model ranks the same candidates: all eligible items minus seen"""
-    rows = np.array(sorted(positives))
-    pop_order = popularity_order(X)
-    top = rank_items(model.score(X, rows), X, rows, pop_order, k)
+def evaluate(model, es, k=10):
+    pop_order = popularity_order(es.X)
+    top = rank_items(model.score(es.X, es.eval_rows), es.X, es.eval_rows, pop_order, k)
     recall, ndcg = [], []
-    for r, recs in zip(rows, top):
-        recall.append(recall_at_k(list(recs), positives[r], k))
-        ndcg.append(ndcg_at_k(list(recs), positives[r], k))
-    return np.mean(recall), np.mean(ndcg)
+    for r, recs in zip(es.eval_rows, top):
+        recall.append(recall_at_k(list(recs), es.positives[int(r)], k))
+        ndcg.append(ndcg_at_k(list(recs), es.positives[int(r)], k))
+    return pd.DataFrame({"user_id": es.user_ids[es.eval_rows], "recall": recall, "ndcg": ndcg}), top
