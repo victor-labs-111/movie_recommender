@@ -16,6 +16,15 @@ import scipy.sparse as sp
 
 from .metrics import ndcg_at_k, recall_at_k
 
+# training history length buckets, to see if personalisation helps sparse users
+HISTORY_BINS = [(1, 19), (20, 49), (50, 199), (200, None)]
+
+
+def history_bucket(n):
+    for lo, hi in HISTORY_BINS:
+        if n >= lo and (hi is None or n <= hi):
+            return f"{lo}-{hi}" if hi is not None else f"{lo}+"
+
 
 @dataclass
 class EvalSet:
@@ -24,6 +33,7 @@ class EvalSet:
     item_ids: np.ndarray  # column -> raw item id
     eval_rows: np.ndarray  # rows of X that get evaluated
     positives: dict  # row -> set of columns
+    history_len: np.ndarray  # number of train ratings per row
     counts: dict = field(default_factory=dict)
 
 
@@ -42,6 +52,7 @@ def build_eval_set(split, threshold=4.0):
         ),
         shape=(len(user_ids), len(item_ids)),
     )
+    history_len = np.diff(X.indptr)
 
     c = Counter()
     c["train_ratings"] = len(train)
@@ -78,7 +89,7 @@ def build_eval_set(split, threshold=4.0):
     c["known_test_users_without_eligible_positive"] = int(
         test.loc[known, "user_id"].nunique() - len(eval_rows)
     )
-    return EvalSet(X, user_ids, item_ids, eval_rows, positives, dict(c))
+    return EvalSet(X, user_ids, item_ids, eval_rows, positives, history_len, dict(c))
 
 
 def popularity_order(X):
@@ -108,4 +119,14 @@ def evaluate(model, es, k=10):
     for r, recs in zip(es.eval_rows, top):
         recall.append(recall_at_k(list(recs), es.positives[int(r)], k))
         ndcg.append(ndcg_at_k(list(recs), es.positives[int(r)], k))
-    return pd.DataFrame({"user_id": es.user_ids[es.eval_rows], "recall": recall, "ndcg": ndcg}), top
+    per_user = pd.DataFrame(
+        {
+            "user_id": es.user_ids[es.eval_rows],
+            "history_len": es.history_len[es.eval_rows],
+            "n_pos": [len(es.positives[int(r)]) for r in es.eval_rows],
+            "recall": recall,
+            "ndcg": ndcg,
+        }
+    )
+    per_user["bucket"] = per_user["history_len"].map(history_bucket)
+    return per_user, top

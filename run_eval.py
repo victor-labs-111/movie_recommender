@@ -29,3 +29,4 @@ for name, model in [('pop', Popularity()), ('itemknn', ItemKNN())]:
     model.fit(es.X)
     per_user, recs = evaluate(model, es, K)
     print(f'{name:8s} recall@{K}={per_user.recall.mean():.4f} ndcg@{K}={per_user.ndcg.mean():.4f}')
+    print(per_user.groupby('bucket')[['recall', 'ndcg']].agg(['mean', 'count']))
