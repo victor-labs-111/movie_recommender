@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from recsys.data import load_ratings
-from recsys.evaluate import build_eval_set, evaluate
+from recsys.evaluate import build_eval_set, evaluate, summarise, summarise_by_bucket
 from recsys.models import ItemKNN, Popularity
 from recsys.split import temporal_split
 
@@ -28,5 +28,6 @@ manifest = {'cutoff_utc': split.cutoff.isoformat(), 'test_end_utc': split.test_e
 for name, model in [('pop', Popularity()), ('itemknn', ItemKNN())]:
     model.fit(es.X)
     per_user, recs = evaluate(model, es, K)
-    print(f'{name:8s} recall@{K}={per_user.recall.mean():.4f} ndcg@{K}={per_user.ndcg.mean():.4f}')
-    print(per_user.groupby('bucket')[['recall', 'ndcg']].agg(['mean', 'count']))
+    row = summarise(per_user, recs, es.X.shape[1])
+    print(f'{name:8s} recall@{K}={row["recall"]:.4f} ndcg@{K}={row["ndcg"]:.4f} coverage={row["coverage"]:.3f}')
+    print(summarise_by_bucket(per_user, recs, es.X.shape[1]).to_string(index=False))

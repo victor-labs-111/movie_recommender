@@ -26,3 +26,8 @@ def test_miss():
 
 def test_more_positives_than_k():
     assert ndcg_at_k([1, 2], {1, 2, 3, 4}, 2) == pytest.approx(1.0)
+
+
+def test_coverage():
+    from recsys.metrics import catalogue_coverage
+    assert catalogue_coverage([[1, 2], [2, 3]], 6) == pytest.approx(0.5)

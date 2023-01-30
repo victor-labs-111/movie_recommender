@@ -16,3 +16,11 @@ def ndcg_at_k(recs, relevant, k):
     n_ideal = min(len(relevant), k)
     idcg = sum(1 / np.log2(i + 2) for i in range(n_ideal))
     return dcg / idcg
+
+
+def catalogue_coverage(rec_lists, n_catalogue):
+    """fraction of the catalogue that is recommended to at least one user"""
+    shown = set()
+    for recs in rec_lists:
+        shown.update(recs)
+    return len(shown) / n_catalogue

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from .metrics import ndcg_at_k, recall_at_k
+from .metrics import catalogue_coverage, ndcg_at_k, recall_at_k
 
 # training history length buckets, to see if personalisation helps sparse users
 HISTORY_BINS = [(1, 19), (20, 49), (50, 199), (200, None)]
@@ -130,3 +130,30 @@ def evaluate(model, es, k=10):
     )
     per_user["bucket"] = per_user["history_len"].map(history_bucket)
     return per_user, top
+
+
+def summarise(per_user, recs, n_catalogue):
+    return {
+        "users": len(per_user),
+        "recall": per_user["recall"].mean(),
+        "ndcg": per_user["ndcg"].mean(),
+        "coverage": catalogue_coverage(recs, n_catalogue),
+    }
+
+
+def summarise_by_bucket(per_user, recs, n_catalogue):
+    rows = []
+    labels = [history_bucket(lo) for lo, _ in HISTORY_BINS]  # keeps 50-199 before 200+
+    for b in labels:
+        mask = (per_user["bucket"] == b).values
+        sub = per_user[mask]
+        rows.append(
+            {
+                "bucket": b,
+                "users": int(mask.sum()),
+                "recall": sub["recall"].mean(),
+                "ndcg": sub["ndcg"].mean(),
+                "coverage": catalogue_coverage(recs[mask], n_catalogue),
+            }
+        )
+    return pd.DataFrame(rows)
