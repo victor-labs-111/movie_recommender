@@ -47,32 +47,43 @@ class ImplicitALS:
     Hu, Koren, Volinsky 2008 "Collaborative filtering for implicit feedback datasets"
 
     p_ui = 1 if rated, c_ui = 1 + alpha * p_ui
-    WIP
+
+    trick from the paper: Y^T C_u Y = Y^T Y + Y^T (C_u - I) Y and C_u - I is
+    only nonzero for the items the user rated, so Y^T Y is computed once per
+    sweep and the rest only touches the user's own items
     """
 
-    def __init__(self, factors=32, alpha=40, iterations=10):
+    def __init__(self, factors=64, reg=0.1, alpha=10.0, iterations=15):
         self.factors = factors
+        self.reg = reg
         self.alpha = alpha
         self.iterations = iterations
 
+    def _solve(self, M, fixed):
+        f = self.factors
+        gram = fixed.T @ fixed
+        out = np.zeros((M.shape[0], f))
+        eye = self.reg * np.eye(f)
+        for r in range(M.shape[0]):
+            idx = M.indices[M.indptr[r]:M.indptr[r + 1]]
+            if len(idx) == 0:
+                continue
+            Y = fixed[idx]
+            A = gram + self.alpha * (Y.T @ Y) + eye
+            b = (1.0 + self.alpha) * Y.sum(axis=0)
+            out[r] = np.linalg.solve(A, b)
+        return out
+
     def fit(self, X):
+        X = sp.csr_matrix(X)
         n_users, n_items = X.shape
         self.U = np.random.normal(0, 0.01, (n_users, self.factors))
         self.V = np.random.normal(0, 0.01, (n_items, self.factors))
-        P = X.toarray()
-        C = 1 + self.alpha * P
+        Xt = X.T.tocsr()
         for it in range(self.iterations):
-            for u in range(n_users):
-                Cu = np.diag(C[u])
-                A = self.V.T @ Cu @ self.V  # + reg * I ??
-                b = self.V.T @ Cu @ P[u]
-                self.U[u] = np.linalg.solve(A, b)
-            for i in range(n_items):
-                Ci = np.diag(C[:, i])
-                A = self.U.T @ Ci @ self.U
-                b = self.U.T @ Ci @ P[:, i]
-                self.V[i] = np.linalg.solve(A, b)
-            print('iter', it)
+            self.U = self._solve(X, self.V)
+            self.V = self._solve(Xt, self.U)
+            # print('iter', it)
         return self
 
     def score(self, X, rows):
