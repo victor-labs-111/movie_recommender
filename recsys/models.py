@@ -53,11 +53,12 @@ class ImplicitALS:
     sweep and the rest only touches the user's own items
     """
 
-    def __init__(self, factors=64, reg=0.1, alpha=10.0, iterations=15):
+    def __init__(self, factors=64, reg=0.1, alpha=10.0, iterations=15, seed=42):
         self.factors = factors
         self.reg = reg
         self.alpha = alpha
         self.iterations = iterations
+        self.seed = seed
 
     def _solve(self, M, fixed):
         f = self.factors
@@ -76,9 +77,11 @@ class ImplicitALS:
 
     def fit(self, X):
         X = sp.csr_matrix(X)
+        # results were moving around by ~0.003 between runs, fix the seed
+        rng = np.random.default_rng(self.seed)
         n_users, n_items = X.shape
-        self.U = np.random.normal(0, 0.01, (n_users, self.factors))
-        self.V = np.random.normal(0, 0.01, (n_items, self.factors))
+        self.U = rng.normal(0, 0.01, (n_users, self.factors))
+        self.V = rng.normal(0, 0.01, (n_items, self.factors))
         Xt = X.T.tocsr()
         for it in range(self.iterations):
             self.U = self._solve(X, self.V)
