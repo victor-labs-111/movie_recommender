@@ -40,3 +40,54 @@ class ItemKNN:
 
     def score(self, X, rows):
         return (X[rows] @ self.sim).toarray()
+
+
+class ImplicitALS:
+    """matrix factorisation for implicit feedback
+    Hu, Koren, Volinsky 2008 "Collaborative filtering for implicit feedback datasets"
+
+    p_ui = 1 if rated, c_ui = 1 + alpha * p_ui
+
+    trick from the paper: Y^T C_u Y = Y^T Y + Y^T (C_u - I) Y and C_u - I is
+    only nonzero for the items the user rated, so Y^T Y is computed once per
+    sweep and the rest only touches the user's own items
+    """
+
+    def __init__(self, factors=64, reg=0.1, alpha=10.0, iterations=15, seed=42):
+        self.factors = factors
+        self.reg = reg
+        self.alpha = alpha
+        self.iterations = iterations
+        self.seed = seed
+
+    def _solve(self, M, fixed):
+        f = self.factors
+        gram = fixed.T @ fixed
+        out = np.zeros((M.shape[0], f))
+        eye = self.reg * np.eye(f)
+        for r in range(M.shape[0]):
+            idx = M.indices[M.indptr[r]:M.indptr[r + 1]]
+            if len(idx) == 0:
+                continue
+            Y = fixed[idx]
+            A = gram + self.alpha * (Y.T @ Y) + eye
+            b = (1.0 + self.alpha) * Y.sum(axis=0)
+            out[r] = np.linalg.solve(A, b)
+        return out
+
+    def fit(self, X):
+        X = sp.csr_matrix(X)
+        # results were moving around by ~0.003 between runs, fix the seed
+        rng = np.random.default_rng(self.seed)
+        n_users, n_items = X.shape
+        self.U = rng.normal(0, 0.01, (n_users, self.factors))
+        self.V = rng.normal(0, 0.01, (n_items, self.factors))
+        Xt = X.T.tocsr()
+        for it in range(self.iterations):
+            self.U = self._solve(X, self.V)
+            self.V = self._solve(Xt, self.U)
+            # print('iter', it)
+        return self
+
+    def score(self, X, rows):
+        return self.U[rows] @ self.V.T

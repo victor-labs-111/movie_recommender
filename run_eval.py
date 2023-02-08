@@ -3,7 +3,7 @@ from pathlib import Path
 
 from recsys.data import load_ratings
 from recsys.evaluate import build_eval_set, evaluate, summarise, summarise_by_bucket
-from recsys.models import ItemKNN, Popularity
+from recsys.models import ImplicitALS, ItemKNN, Popularity
 from recsys.split import temporal_split
 
 # frozen 2023-01-12, don't tune these on the test windows
@@ -25,7 +25,7 @@ manifest = {'cutoff_utc': split.cutoff.isoformat(), 'test_end_utc': split.test_e
             'k': K, 'positive_threshold': THRESHOLD, **es.counts}
 (out / 'split_manifest.json').write_text(json.dumps(manifest, indent=2))
 
-for name, model in [('pop', Popularity()), ('itemknn', ItemKNN())]:
+for name, model in [('pop', Popularity()), ('itemknn', ItemKNN()), ('als', ImplicitALS())]:
     model.fit(es.X)
     per_user, recs = evaluate(model, es, K)
     row = summarise(per_user, recs, es.X.shape[1])
