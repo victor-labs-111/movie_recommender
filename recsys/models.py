@@ -3,6 +3,8 @@ import scipy.sparse as sp
 
 
 class Popularity:
+    name = "pop"
+
     def fit(self, X):
         self.counts = np.asarray(X.sum(axis=0)).ravel().astype(np.float32)
         return self
@@ -14,6 +16,8 @@ class Popularity:
 class ItemKNN:
     """item-item cosine on binary matrix, only keep the top `neighbours`
     most similar items for every item"""
+
+    name = "itemknn"
 
     def __init__(self, neighbours=100, shrink=10.0):
         self.neighbours = neighbours
@@ -53,6 +57,8 @@ class ImplicitALS:
     sweep and the rest only touches the user's own items
     """
 
+    name = "als"
+
     def __init__(self, factors=64, reg=0.1, alpha=10.0, iterations=15, seed=42):
         self.factors = factors
         self.reg = reg
@@ -91,3 +97,8 @@ class ImplicitALS:
 
     def score(self, X, rows):
         return self.U[rows] @ self.V.T
+
+
+def make_model(name, **kw):
+    models = {"pop": Popularity, "itemknn": ItemKNN, "als": ImplicitALS}
+    return models[name](**kw)

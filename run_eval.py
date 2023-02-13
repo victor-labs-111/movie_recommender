@@ -1,33 +1,93 @@
+"""Run the popularity vs personalised comparison on ML-1M.
+
+    python run_eval.py --data-dir data/ml-1m --out results
+"""
+import argparse
 import json
+import time
 from pathlib import Path
 
-from recsys.data import load_ratings
+import numpy as np
+import pandas as pd
+
+from recsys.data import load_movies, load_ratings
 from recsys.evaluate import build_eval_set, evaluate, summarise, summarise_by_bucket
-from recsys.models import ImplicitALS, ItemKNN, Popularity
+from recsys.models import make_model
 from recsys.split import temporal_split
 
 # frozen 2023-01-12, don't tune these on the test windows
 K = 10
 THRESHOLD = 4.0
-CUTOFF = '2000-12-01'
+CUTOFFS = ['2000-11-01', '2000-12-01', '2001-01-01']
 HORIZON_DAYS = 30
 
-out = Path('results')
-out.mkdir(exist_ok=True)
+MODEL_PARAMS = {
+    'pop': {},
+    'itemknn': {'neighbours': 100, 'shrink': 10.0},
+    'als': {'factors': 64, 'reg': 0.1, 'alpha': 10.0, 'iterations': 15, 'seed': 42},
+}
 
-ratings = load_ratings()
-split = temporal_split(ratings, CUTOFF, HORIZON_DAYS)
-es = build_eval_set(split, THRESHOLD)
-for key, v in es.counts.items():
-    print(f'{key:45s} {v}')
 
-manifest = {'cutoff_utc': split.cutoff.isoformat(), 'test_end_utc': split.test_end.isoformat(),
-            'k': K, 'positive_threshold': THRESHOLD, **es.counts}
-(out / 'split_manifest.json').write_text(json.dumps(manifest, indent=2))
+def parse_args():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--data-dir', default='data/ml-1m')
+    p.add_argument('--out', default='results')
+    p.add_argument('--cutoffs', nargs='+', default=CUTOFFS)
+    p.add_argument('--horizon', type=int, default=HORIZON_DAYS)
+    p.add_argument('--models', nargs='+', default=list(MODEL_PARAMS))
+    return p.parse_args()
 
-for name, model in [('pop', Popularity()), ('itemknn', ItemKNN()), ('als', ImplicitALS())]:
-    model.fit(es.X)
-    per_user, recs = evaluate(model, es, K)
-    row = summarise(per_user, recs, es.X.shape[1])
-    print(f'{name:8s} recall@{K}={row["recall"]:.4f} ndcg@{K}={row["ndcg"]:.4f} coverage={row["coverage"]:.3f}')
-    print(summarise_by_bucket(per_user, recs, es.X.shape[1]).to_string(index=False))
+
+def example_lists(es, recs, movies, n_users=3, seed=0):
+    rng = np.random.default_rng(seed)
+    picks = rng.choice(len(es.eval_rows), size=n_users, replace=False)
+    lines = []
+    for i in picks:
+        row = es.eval_rows[i]
+        hits = es.positives[int(row)]
+        lines.append(f'user {es.user_ids[row]} (history={es.history_len[row]}, positives={len(hits)})')
+        for rank, col in enumerate(recs[i], 1):
+            mark = '*' if col in hits else ' '
+            lines.append(f'  {rank:2d}{mark} {movies.loc[es.item_ids[col], "title"]}')
+    return lines
+
+
+def main():
+    args = parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    ratings = load_ratings(args.data_dir)
+    movies = load_movies(args.data_dir)
+
+    metrics, buckets, manifest, examples = [], [], [], []
+    for cutoff in args.cutoffs:
+        split = temporal_split(ratings, cutoff, args.horizon)
+        es = build_eval_set(split, threshold=THRESHOLD)
+        manifest.append({'cutoff_utc': split.cutoff.isoformat(), 'test_end_utc': split.test_end.isoformat(),
+                         'k': K, 'positive_threshold': THRESHOLD, **es.counts})
+        print(f'\ncutoff {cutoff}: {es.counts["eval_users"]} users, {es.counts["eligible_items"]} items')
+
+        for name in args.models:
+            t = time.time()
+            model = make_model(name, **MODEL_PARAMS[name]).fit(es.X)
+            per_user, recs = evaluate(model, es, k=K)
+            row = summarise(per_user, recs, es.X.shape[1])
+            metrics.append({'cutoff': cutoff, 'model': name, **row})
+            b = summarise_by_bucket(per_user, recs, es.X.shape[1])
+            b.insert(0, 'model', name)
+            b.insert(0, 'cutoff', cutoff)
+            buckets.append(b)
+            print(f'  {name:8s} recall@{K}={row["recall"]:.4f} ndcg@{K}={row["ndcg"]:.4f} '
+                  f'cov={row["coverage"]:.3f} ({time.time() - t:.0f}s)')
+            if cutoff == args.cutoffs[-1]:
+                examples += [f'== {name} @ {cutoff} =='] + example_lists(es, recs, movies) + ['']
+
+    pd.DataFrame(metrics).to_csv(out / 'metrics.csv', index=False, float_format='%.4f')
+    pd.concat(buckets).to_csv(out / 'by_history.csv', index=False, float_format='%.4f')
+    (out / 'split_manifest.json').write_text(json.dumps(manifest, indent=2))
+    (out / 'example_recs.txt').write_text('\n'.join(examples))
+
+
+if __name__ == '__main__':
+    main()
