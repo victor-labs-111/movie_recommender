@@ -15,18 +15,24 @@ class Popularity:
 
 class ItemKNN:
     """item-item cosine on binary matrix, only keep the top `neighbours`
-    most similar items for every item"""
+    most similar items for every item
+
+    pop_penalty (beta): scores are divided by (item_count + 1) ** beta, to push
+    less popular movies up. beta = 0 is the normal model
+    """
 
     name = "itemknn"
 
-    def __init__(self, neighbours=100, shrink=10.0):
+    def __init__(self, neighbours=100, shrink=10.0, pop_penalty=0.0):
         self.neighbours = neighbours
         self.shrink = shrink
+        self.pop_penalty = pop_penalty
 
     def fit(self, X):
         X = sp.csr_matrix(X, dtype=np.float32)
         n_items = X.shape[1]
-        norms = np.sqrt(np.asarray(X.sum(axis=0)).ravel())
+        counts = np.asarray(X.sum(axis=0)).ravel()
+        norms = np.sqrt(counts)
         co = (X.T @ X).toarray()
         # shrink term so pairs with few co-ratings dont get sim ~1
         sim = co / (np.outer(norms, norms) + self.shrink + 1e-9)
@@ -40,10 +46,14 @@ class ItemKNN:
         #     order = np.argsort(-sim[:, j])
         #     sim[order[k:], j] = 0
         self.sim = sp.csr_matrix(sim.astype(np.float32))
+        self.penalty = ((counts + 1.0) ** self.pop_penalty).astype(np.float32)
         return self
 
     def score(self, X, rows):
-        return (X[rows] @ self.sim).toarray()
+        s = (X[rows] @ self.sim).toarray()
+        if self.pop_penalty:
+            s = s / self.penalty
+        return s
 
 
 class ImplicitALS:

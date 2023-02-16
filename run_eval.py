@@ -26,6 +26,7 @@ MODEL_PARAMS = {
     'itemknn': {'neighbours': 100, 'shrink': 10.0},
     'als': {'factors': 64, 'reg': 0.1, 'alpha': 10.0, 'iterations': 15, 'seed': 42},
 }
+PENALTIES = [0.0, 0.25, 0.5, 0.75, 1.0]
 
 
 def parse_args():
@@ -35,6 +36,7 @@ def parse_args():
     p.add_argument('--cutoffs', nargs='+', default=CUTOFFS)
     p.add_argument('--horizon', type=int, default=HORIZON_DAYS)
     p.add_argument('--models', nargs='+', default=list(MODEL_PARAMS))
+    p.add_argument('--no-tradeoff', action='store_true', help='skip the popularity penalty sweep')
     return p.parse_args()
 
 
@@ -60,19 +62,20 @@ def main():
     ratings = load_ratings(args.data_dir)
     movies = load_movies(args.data_dir)
 
-    metrics, buckets, manifest, examples = [], [], [], []
+    metrics, buckets, tradeoff, manifest, examples = [], [], [], [], []
     for cutoff in args.cutoffs:
         split = temporal_split(ratings, cutoff, args.horizon)
         es = build_eval_set(split, threshold=THRESHOLD)
         manifest.append({'cutoff_utc': split.cutoff.isoformat(), 'test_end_utc': split.test_end.isoformat(),
                          'k': K, 'positive_threshold': THRESHOLD, **es.counts})
         print(f'\ncutoff {cutoff}: {es.counts["eval_users"]} users, {es.counts["eligible_items"]} items')
+        pop_counts = np.asarray(es.X.sum(axis=0)).ravel()
 
         for name in args.models:
             t = time.time()
             model = make_model(name, **MODEL_PARAMS[name]).fit(es.X)
             per_user, recs = evaluate(model, es, k=K)
-            row = summarise(per_user, recs, es.X.shape[1])
+            row = summarise(per_user, recs, es.X.shape[1], pop_counts)
             metrics.append({'cutoff': cutoff, 'model': name, **row})
             b = summarise_by_bucket(per_user, recs, es.X.shape[1])
             b.insert(0, 'model', name)
@@ -83,8 +86,18 @@ def main():
             if cutoff == args.cutoffs[-1]:
                 examples += [f'== {name} @ {cutoff} =='] + example_lists(es, recs, movies) + ['']
 
+        if not args.no_tradeoff:
+            for beta in PENALTIES:
+                model = make_model('itemknn', **MODEL_PARAMS['itemknn'], pop_penalty=beta).fit(es.X)
+                per_user, recs = evaluate(model, es, k=K)
+                row = summarise(per_user, recs, es.X.shape[1], pop_counts)
+                tradeoff.append({'cutoff': cutoff, 'pop_penalty': beta, **row})
+                print(f'  itemknn beta={beta:.2f} recall={row["recall"]:.4f} cov={row["coverage"]:.3f}')
+
     pd.DataFrame(metrics).to_csv(out / 'metrics.csv', index=False, float_format='%.4f')
     pd.concat(buckets).to_csv(out / 'by_history.csv', index=False, float_format='%.4f')
+    if tradeoff:
+        pd.DataFrame(tradeoff).to_csv(out / 'tradeoff.csv', index=False, float_format='%.4f')
     (out / 'split_manifest.json').write_text(json.dumps(manifest, indent=2))
     (out / 'example_recs.txt').write_text('\n'.join(examples))
 

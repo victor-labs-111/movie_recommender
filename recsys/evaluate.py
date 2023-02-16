@@ -132,13 +132,18 @@ def evaluate(model, es, k=10):
     return per_user, top
 
 
-def summarise(per_user, recs, n_catalogue):
-    return {
+def summarise(per_user, recs, n_catalogue, pop_counts=None):
+    row = {
         "users": len(per_user),
         "recall": per_user["recall"].mean(),
         "ndcg": per_user["ndcg"].mean(),
         "coverage": catalogue_coverage(recs, n_catalogue),
     }
+    if pop_counts is not None:
+        # mean popularity percentile of what we recommend (1.0 = most popular film)
+        pct = pd.Series(pop_counts).rank(pct=True).values
+        row["mean_pop_percentile"] = float(np.mean(pct[np.ravel(recs)]))
+    return row
 
 
 def summarise_by_bucket(per_user, recs, n_catalogue):
