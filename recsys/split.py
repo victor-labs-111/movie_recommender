@@ -1,9 +1,12 @@
-"""Global temporal split, same cutoff T for every user.
+"""Global temporal split.
 
-Tie rule:
-    train = ratings with t < T
-    test  = ratings with T <= t < T + horizon
-so a rating exactly at T goes to test.
+All users share the same cutoff time T (a "global" split, not per-user
+leave-last-out), so nothing from the future can leak into training.
+
+Tie rule (decided before picking cutoffs, see notes in README):
+    train = ratings with timestamp <  T
+    test  = ratings with T <= timestamp < T + horizon
+so a rating stamped exactly at T belongs to the test window.
 """
 from dataclasses import dataclass
 
@@ -22,10 +25,27 @@ class TemporalSplit:
         return self.cutoff + pd.Timedelta(days=self.horizon_days)
 
 
+def to_epoch(ts):
+    """Timestamp/str -> unix seconds (UTC), same unit as ratings.dat"""
+    ts = pd.Timestamp(ts)
+    if ts.tzinfo is None:
+        ts = ts.tz_localize("UTC")
+    return int(ts.timestamp())
+
+
 def temporal_split(ratings, cutoff, horizon_days=30):
-    t0 = int(pd.Timestamp(cutoff, tz='UTC').timestamp())
+    if horizon_days <= 0:
+        raise ValueError("horizon_days must be positive")
+    t0 = to_epoch(cutoff)
     t1 = t0 + horizon_days * 24 * 3600
-    train = ratings[ratings.timestamp < t0]
-    test = ratings[(ratings.timestamp >= t0) & (ratings.timestamp < t1)]
-    return TemporalSplit(pd.Timestamp(t0, unit='s', tz='UTC'), horizon_days,
-                         train.reset_index(drop=True), test.reset_index(drop=True))
+    ts = ratings["timestamp"]
+    train = ratings[ts < t0]
+    test = ratings[(ts >= t0) & (ts < t1)]
+    if len(train) == 0:
+        raise ValueError(f"cutoff {cutoff} is before the first rating, training set would be empty")
+    return TemporalSplit(
+        cutoff=pd.Timestamp(t0, unit="s", tz="UTC"),
+        horizon_days=horizon_days,
+        train=train.reset_index(drop=True),
+        test=test.reset_index(drop=True),
+    )
