@@ -1,25 +1,36 @@
-import numpy as np
+"""Ranking metrics. All binary relevance (a movie is relevant or it isn't).
+
+ranked    : sequence of item ids, best first
+positives : set of relevant item ids for that user
+"""
+import math
 
 
-def recall_at_k(recs, relevant, k):
-    hits = len(set(recs[:k]) & relevant)
-    return hits / len(relevant)
+def recall_at_k(ranked, positives, k):
+    if not positives:
+        raise ValueError("recall is undefined for a user with no positives")
+    hits = sum(1 for item in ranked[:k] if item in positives)
+    return hits / len(positives)
 
 
-def ndcg_at_k(recs, relevant, k):
-    dcg = 0
-    for i, item in enumerate(recs[:k]):
-        if item in relevant:
-            dcg += 1 / np.log2(i + 2)
-    # ideal ranking = all positives at the top, but there might be fewer than k of them
-    # (was summing over all k positions before, made ndcg too low)
-    n_ideal = min(len(relevant), k)
-    idcg = sum(1 / np.log2(i + 2) for i in range(n_ideal))
-    return dcg / idcg
+def dcg_at_k(ranked, positives, k):
+    # rank r (0-based) gets 1/log2(r+2), i.e. first position -> 1/log2(2) = 1
+    return sum(1.0 / math.log2(r + 2) for r, item in enumerate(ranked[:k]) if item in positives)
+
+
+def ndcg_at_k(ranked, positives, k):
+    if not positives:
+        raise ValueError("ndcg is undefined for a user with no positives")
+    # ideal list puts all positives first, but only k slots are available
+    n_ideal = min(len(positives), k)
+    idcg = sum(1.0 / math.log2(r + 2) for r in range(n_ideal))
+    return dcg_at_k(ranked, positives, k) / idcg
 
 
 def catalogue_coverage(rec_lists, n_catalogue):
-    """fraction of the catalogue that is recommended to at least one user"""
+    """Fraction of the (eligible) catalogue that shows up in at least one top-K list."""
+    if n_catalogue <= 0:
+        return 0.0
     shown = set()
     for recs in rec_lists:
         shown.update(recs)
