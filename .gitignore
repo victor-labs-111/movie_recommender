@@ -5,4 +5,3 @@ __pycache__/
 data/ml-1m/
 .ipynb_checkpoints/
 .pytest_cache/
-results/
