@@ -109,6 +109,17 @@ Pushing β up trades recall for coverage until about β=0.5 (coverage
 collapses onto a handful of movies with one or two ratings, so coverage goes
 *down* again and recall goes to zero. A small penalty (β≈0.25) roughly doubles coverage for ~30% less recall.
 
+### Caveats
+
+* Offline ratings ≠ what users would have clicked. A rating in the test window
+  only tells us the user watched and rated it, not that they'd have liked
+  our recommendation more than whatever they did watch. Popularity especially
+  benefits because popular films are what people rate.
+* "Eligible" is approximated by first rating date, not real release dates.
+* Hyperparameters were not tuned on a separate validation window, just picked
+  from common defaults. A properly tuned ALS might do better.
+* No sampled-negative evaluation anywhere; all numbers rank the full catalogue.
+
 ## Layout
 
 ```
@@ -123,3 +134,10 @@ run_eval.py     main experiment
 plot_tradeoff.py
 tests/
 ```
+
+## References
+
+* F. M. Harper, J. A. Konstan. The MovieLens Datasets: History and Context. ACM TiiS 5(4), 2015.
+* Y. Hu, Y. Koren, C. Volinsky. Collaborative Filtering for Implicit Feedback Datasets. ICDM 2008.
+* B. Sarwar et al. Item-based collaborative filtering recommendation algorithms. WWW 2001.
+* M. F. Dacrema, P. Cremonesi, D. Jannach. Are we really making much progress? RecSys 2019.
